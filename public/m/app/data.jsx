@@ -214,6 +214,24 @@ function pdLoadPrefs(){
 }
 function pdSavePrefs(p){ try{ localStorage.setItem(PD_PREFS_KEY, JSON.stringify({ ...pdLoadPrefs(), ...p })); return true; }catch(e){ return false; } }
 
+// Phones have far less memory for a web page than computers, and the browser kills the
+// tab without warning when a page goes over. Heavy work checks this first.
+function pdIsPhone(){ try{ const ua=navigator.userAgent||''; return /iPhone|iPad|iPod|Android/i.test(ua) || (navigator.maxTouchPoints>1 && Math.min(screen.width,screen.height)<820); }catch(e){ return false; } }
+function pdFileExt(type){ const t=String(type||''); return t.indexOf('mp4')>=0?'mp4':t.indexOf('quicktime')>=0?'mov':t.indexOf('webm')>=0?'webm':t.indexOf('wav')>=0?'wav':'mp4'; }
+function pdFileName(title, type){ const base=String(title||'promptdrop-take').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,60)||'promptdrop-take'; return base+'.'+pdFileExt(type); }
+// Hand a file to the user without reading it into memory. On a phone this opens the
+// share sheet (Save Video, Files, AirDrop). Elsewhere it downloads.
+async function pdSaveFile(blob, name){
+  if(!blob) return 'missing';
+  if(pdIsPhone() && navigator.share && navigator.canShare){
+    try{ const file=new File([blob], name, { type: blob.type||'video/mp4' }); if(navigator.canShare({ files:[file] })){ await navigator.share({ files:[file], title:name }); return 'shared'; } }
+    catch(e){ if(e && e.name==='AbortError') return 'cancelled'; }
+  }
+  const u=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=u; a.download=name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>{ try{ URL.revokeObjectURL(u); }catch(e){} }, 60000);
+  return 'downloaded';
+}
+
 // Edit decisions for a take, kept apart from the video file. They are small, so they can
 // be saved on every change without rewriting a large recording.
 const PD_EDITS_PREFIX = 'pd.edits.';
@@ -275,6 +293,6 @@ function useData(){ return React.useContext(PDDataCtx)||{loading:true,user:null,
 
 Object.assign(window, {
   Icon, Eyebrow, Screen, ScrollArea, LargeTitle, NavHeader, RoundBtn, CameraView,
-  iconBtn, TOP_INSET, TAB_H, PDsvc, DataProvider, useData, pdLoadPrefs, pdSavePrefs, usePdWide,
+  iconBtn, TOP_INSET, TAB_H, PDsvc, DataProvider, useData, pdLoadPrefs, pdSavePrefs, usePdWide, pdIsPhone, pdSaveFile, pdFileName,
   PromptCharacter: window.PromptDropDesignSystem_82c6c3.PromptCharacter,
 });
