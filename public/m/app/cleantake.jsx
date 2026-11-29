@@ -71,7 +71,8 @@ async function ctRenderCleanVideo(blob, opts = {}) {
 }
 async function ctRenderAudioWav(blob, opts = {}) {
   const { trimStart = 0, trimEnd = 0 } = opts; const AC = window.AudioContext || window.webkitAudioContext; if (!AC) throw new Error("Audio export not supported here.");
-  const buf = await blob.arrayBuffer(); const ac = new AC(); const audio = await ac.decodeAudioData(buf.slice(0)).catch(() => null); if (!audio) { try { ac.close(); } catch (e) {} throw new Error("Could not read audio."); }
+  if (blob.size / 1048576 > ctAnalysisLimitMB()) throw new Error("This take is too long to export audio on this device. Save the original instead.");
+  const buf = await blob.arrayBuffer(); const ac = new AC(); const audio = await ac.decodeAudioData(buf).catch(() => null); if (!audio) { try { ac.close(); } catch (e) {} throw new Error("Could not read audio."); }
   const sr = audio.sampleRate; const start = Math.floor((trimStart || 0) * sr); const end = trimEnd > 0 ? Math.floor((audio.duration - trimEnd) * sr) : audio.length; const len = Math.max(0, end - start); const ch = Math.min(2, audio.numberOfChannels);
   const out = new ArrayBuffer(44 + len * ch * 2); const view = new DataView(out); const ws = (o, s) => { for (let i = 0; i < s.length; i++) view.setUint8(o + i, s.charCodeAt(i)); };
   ws(0, "RIFF"); view.setUint32(4, 36 + len * ch * 2, true); ws(8, "WAVE"); ws(12, "fmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, ch, true); view.setUint32(24, sr, true); view.setUint32(28, sr * ch * 2, true); view.setUint16(32, ch * 2, true); view.setUint16(34, 16, true); ws(36, "data"); view.setUint32(40, len * ch * 2, true);
@@ -81,12 +82,44 @@ async function ctRenderAudioWav(blob, opts = {}) {
 }
 
 // Detect silent stretches in the recording's audio, entirely on-device (no upload).
+// Finding pauses loads the whole recording into memory and decodes all of its audio.
+// For a long take on a phone that is more memory than the browser allows a page, and
+// the tab is killed ("Can't open this page"). So: only run it when it will fit, and if
+// a previous run never finished, do not try again unasked.
+const CT_SENTINEL = "pd.analysing";         // take id while analysis is running
+const CT_SKIP_PREFIX = "pd.noAnalysis.";    // take id -> why analysis is off for it
+function ctAnalysisLimitMB() {
+  try { const o = Number(localStorage.getItem("pd.analysisLimitMB")); if (o > 0) return o; } catch (e) {}
+  return pdIsPhone() ? 180 : 900;
+}
+function ctAnalysisPlan(take, force) {
+  const sizeMB = take && take.blob ? take.blob.size / 1048576 : 0;
+  if (force) return { run: true, sizeMB };
+  let reason = null;
+  try {
+    if (localStorage.getItem(CT_SENTINEL) === String(take.id)) { reason = "crashed"; localStorage.setItem(CT_SKIP_PREFIX + take.id, "crashed"); localStorage.removeItem(CT_SENTINEL); }
+    else reason = localStorage.getItem(CT_SKIP_PREFIX + take.id);
+  } catch (e) {}
+  if (!reason && sizeMB > ctAnalysisLimitMB()) reason = "large";
+  return reason ? { run: false, reason, sizeMB } : { run: true, sizeMB };
+}
+async function ctDetectSilencesGuarded(take) {
+  try { localStorage.setItem(CT_SENTINEL, String(take.id)); } catch (e) {}
+  try {
+    const res = await ctDetectSilences(take.blob);
+    try { localStorage.removeItem(CT_SKIP_PREFIX + take.id); } catch (e) {}
+    return res;
+  } finally { try { localStorage.removeItem(CT_SENTINEL); } catch (e) {} }
+}
+
 async function ctDetectSilences(blob) {
   try {
     const buf = await blob.arrayBuffer();
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
-    const ctx = new AC();
-    const audio = await new Promise((res, rej) => ctx.decodeAudioData(buf.slice(0), res, rej)).catch(() => null);
+    // A low sample rate is plenty for finding silence and keeps the decoded audio small.
+    let ctx; try { ctx = new AC({ sampleRate: 16000 }); } catch (e) { ctx = new AC(); }
+    // No .slice(): that made a second full copy of the recording in memory.
+    const audio = await new Promise((res, rej) => ctx.decodeAudioData(buf, res, rej)).catch(() => null);
     if (!audio) { try { ctx.close(); } catch (e) {} return null; }
     const data = audio.getChannelData(0); const sr = audio.sampleRate; const win = Math.floor(sr * 0.02);
     const energies = []; for (let i = 0; i < data.length; i += win) { let sum = 0; for (let j = i; j < i + win && j < data.length; j++) sum += data[j] * data[j]; energies.push(Math.sqrt(sum / win)); }
@@ -227,6 +260,8 @@ function CleanTakeScreen({ app }) {
   const savedRef = React.useRef(ctEditKey({ preset: "Balanced", speed: "Normal", trimStart: 0, trimEnd: 0, restored: {}, style: { b: 100, c: 100, s: 100 } }));
   // Autosave + undo. Edits settle for a moment, then are saved and added to history.
   const [saveState, setSaveState] = React.useState("idle");   // idle | saving | saved | error
+  const [analysisNote, setAnalysisNote] = React.useState(null); // why pause finding was skipped, if it was
+  const [finding, setFinding] = React.useState(false);
   const [, setSavedTick] = React.useState(0);
   const committedRef = React.useRef(ctSnapshot({}));           // last settled edit state
   const applyingRef = React.useRef(false);                     // true while load/undo/redo is setting state
@@ -252,14 +287,18 @@ function CleanTakeScreen({ app }) {
           committedRef.current = snap; savedRef.current = ctEditKey(snap); setSaveState("saved");
           if (cl.silences) { setSilences(cl.silences); setDuration(cl.duration || (t.durationMs / 1000)); setAnalysing(false); }
           else {
-            const res = await ctDetectSilences(t.blob); if (!live) return;
+            const plan = ctAnalysisPlan(t);
+            const res = plan.run ? await ctDetectSilencesGuarded(t) : null; if (!live) return;
+            if (!plan.run) setAnalysisNote(plan);
             if (res) { setSilences(res.silences); setDuration(res.duration || t.durationMs / 1000); } else setDuration(t.durationMs / 1000);
             setAnalysing(false);
           }
         }
         else {
+          const plan = ctAnalysisPlan(t);
+          if (!plan.run) { setAnalysisNote(plan); setDuration(t.durationMs / 1000); setAnalysing(false); return; }
           setStep("Finding pauses…");
-          const res = await ctDetectSilences(t.blob);
+          const res = await ctDetectSilencesGuarded(t);
           if (!live) return;
           if (res) { setSilences(res.silences); setDuration(res.duration || t.durationMs / 1000); }
           else { setDuration(t.durationMs / 1000); }
@@ -338,6 +377,15 @@ function CleanTakeScreen({ app }) {
   const currentKeyRef = React.useRef(currentKey); currentKeyRef.current = currentKey;
   const canUndo = histRef.current.past.length > 0 || saveState === "saving";
   const canRedo = histRef.current.future.length > 0;
+  // The user asked for pause finding on a take where it was skipped. Their call.
+  async function findPausesAnyway() {
+    if (!take || finding) return;
+    setFinding(true);
+    const res = await ctDetectSilencesGuarded(take);
+    if (res) { setSilences(res.silences); if (res.duration) setDuration(res.duration); setAnalysisNote(null); }
+    else app.toast("Could not read the audio in this take.");
+    setFinding(false);
+  }
   async function del() { if (take) { await pd.svc.delTake(take.id); pd.reload(); } app.back(); }
   async function transcribeTake() {
     if (!take || !take.blob || transcribing) return;
@@ -347,7 +395,12 @@ function CleanTakeScreen({ app }) {
     if (tr.ok) { const updated = { ...take, transcript: tr.text, segments: tr.segments || [] }; await pd.svc.putTake(updated); setTake(updated); app.toast("Transcribed"); }
     else app.toast(tr.msg || "Transcription is not switched on yet");
   }
-  function download() { if (!url) return; const ext = take && take.type && take.type.indexOf("mp4") >= 0 ? "mp4" : "webm"; const a = document.createElement("a"); a.href = url; a.download = "promptdrop-original." + ext; a.click(); }
+  // Save the untouched recording. Goes through the share sheet on a phone (Save Video).
+  async function download() {
+    if (!take || !take.blob) return;
+    const how = await pdSaveFile(take.blob, pdFileName(take.title || "promptdrop-original", take.blob.type || take.type));
+    if (how === "downloaded") app.toast("Original saved to your downloads");
+  }
   function setStartFromPlayhead() { const t = Math.floor((vref.current && vref.current.currentTime) || 0); setTrimStart(Math.max(0, Math.min(t, Math.floor(dur / 2)))); }
   function setEndFromPlayhead() { const t = (vref.current && vref.current.currentTime) || 0; setTrimEnd(Math.max(0, Math.min(Math.floor(dur - t), Math.floor(dur / 2)))); }
   async function exportClean(withCaptions) {
@@ -464,6 +517,15 @@ function CleanTakeScreen({ app }) {
 
         {tab === "Clean" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            {analysisNote && (
+              <div data-testid="ct-analysis-note" data-reason={analysisNote.reason}>
+                <CtCard title="Pause cleanup is off for this take" hint={analysisNote.reason === "crashed"
+                  ? "Finding pauses did not finish last time on this device, so it was skipped to keep the editor open. Trim, speed, look and saving the original all still work."
+                  : `This take is long (${ctClock(dur)}, ${Math.round(analysisNote.sizeMB)} MB). Finding pauses loads the whole recording into memory, which can crash the browser on this device. Trim, speed, look and saving the original all still work.`}>
+                  <button className="pd-tap" data-testid="ct-analysis-run" onClick={findPausesAnyway} disabled={finding} style={{ height: 44, padding: "0 16px", borderRadius: 12, border: "1px solid var(--border-default)", background: "var(--surface-sunken)", color: "var(--text-primary)", fontSize: 14, fontWeight: 600, cursor: "pointer", fontFamily: "var(--font-sans)", opacity: finding ? 0.6 : 1 }}>{finding ? "Finding pauses…" : "Find pauses anyway"}</button>
+                </CtCard>
+              </div>
+            )}
             <CtCard title="Clean pauses" hint={silences ? "Trims dead air and long gaps, detected on this device." : "Automatic pause detection is not available for this recording."}>
               <DSc.SegmentedControl options={["Off", "Light", "Balanced", "Tight"]} value={preset} onChange={setPreset} />
             </CtCard>
@@ -524,6 +586,9 @@ function CleanTakeScreen({ app }) {
             {exporting && <div style={{ fontSize: 12.5, color: "var(--text-secondary)", background: "var(--surface-sunken)", borderRadius: 10, padding: "10px 12px" }}>Rendering {exporting} export{prog > 0 ? " · " + Math.round(prog * 100) + "%" : "…"}. This plays the take through once, so it takes about as long as the video.</div>}
             {exportErr && <div style={{ fontSize: 12.5, color: "var(--recording)", background: "var(--surface-sunken)", borderRadius: 10, padding: "10px 12px" }}>{exportErr}</div>}
             <ExportRow label="Original video" sub={ctClock(dur)} ready onClick={download} />
+            {pdIsPhone() && dur > 240 && (
+              <div data-testid="ct-long-export-note" style={{ fontSize: 12.5, lineHeight: 1.5, color: "var(--text-muted)", padding: "2px 4px" }}>Long take: an edited export plays the whole video through in real time (about {ctClock(cleanDur)}) and can run out of memory on a phone. Saving the original is instant. For a long edit, a computer is safer.</div>
+            )}
             <ExportRow label="Clean Take video" sub={ctClock(cleanDur) + " · renders on your phone"} ready={!!take?.blob && !exporting} onClick={() => exportClean(false)} />
             <ExportRow label="Captioned video" sub={segs.length ? "Burns in captions" : "Needs transcription"} ready={segs.length > 0 && !exporting} onClick={() => exportClean(true)} />
             <ExportRow label="Audio only (WAV)" sub="Extracts the audio" ready={!!take?.blob && !exporting} onClick={exportAudio} />

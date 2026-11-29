@@ -534,6 +534,50 @@ function pdSavePrefs(p) {
     return false;
   }
 }
+function pdIsPhone() {
+  try {
+    const ua = navigator.userAgent || "";
+    return /iPhone|iPad|iPod|Android/i.test(ua) || navigator.maxTouchPoints > 1 && Math.min(screen.width, screen.height) < 820;
+  } catch (e) {
+    return false;
+  }
+}
+function pdFileExt(type) {
+  const t = String(type || "");
+  return t.indexOf("mp4") >= 0 ? "mp4" : t.indexOf("quicktime") >= 0 ? "mov" : t.indexOf("webm") >= 0 ? "webm" : t.indexOf("wav") >= 0 ? "wav" : "mp4";
+}
+function pdFileName(title, type) {
+  const base = String(title || "promptdrop-take").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "promptdrop-take";
+  return base + "." + pdFileExt(type);
+}
+async function pdSaveFile(blob, name) {
+  if (!blob) return "missing";
+  if (pdIsPhone() && navigator.share && navigator.canShare) {
+    try {
+      const file = new File([blob], name, { type: blob.type || "video/mp4" });
+      if (navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: name });
+        return "shared";
+      }
+    } catch (e) {
+      if (e && e.name === "AbortError") return "cancelled";
+    }
+  }
+  const u = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = u;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => {
+    try {
+      URL.revokeObjectURL(u);
+    } catch (e) {
+    }
+  }, 6e4);
+  return "downloaded";
+}
 const PD_EDITS_PREFIX = "pd.edits.";
 const PD_EDITS_VERSION = 1;
 function pdGetEdits(takeId) {
@@ -772,6 +816,9 @@ Object.assign(window, {
   pdLoadPrefs,
   pdSavePrefs,
   usePdWide,
+  pdIsPhone,
+  pdSaveFile,
+  pdFileName,
   PromptCharacter: window.PromptDropDesignSystem_82c6c3.PromptCharacter
 });
 
@@ -780,8 +827,8 @@ const DS = window.PromptDropDesignSystem_82c6c3;
 function ScriptRow({ s, onOpen, last }) {
   return /* @__PURE__ */ React.createElement("button", { onClick: onOpen, className: "pd-tap", style: { width: "100%", textAlign: "left", background: "none", border: "none", cursor: "pointer", display: "flex", gap: 14, alignItems: "center", padding: "16px 0", borderBottom: last ? "none" : "1px solid var(--border-subtle)" } }, /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 16, fontWeight: 600, letterSpacing: "-0.01em", color: "var(--text-primary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, s.title || "Untitled"), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 5, fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--text-muted)", letterSpacing: "0.04em" } }, s.dur, " \xB7 ", String(s.updated || "").toUpperCase())), /* @__PURE__ */ React.createElement(Icon, { name: "chevronR", size: 18, color: "var(--ink-600)" }));
 }
-function TakeRow({ t, onOpen, last }) {
-  return /* @__PURE__ */ React.createElement("button", { onClick: onOpen, className: "pd-tap", style: { width: "100%", textAlign: "left", background: "none", border: "none", cursor: "pointer", display: "flex", gap: 14, alignItems: "center", padding: "12px 0", borderBottom: last ? "none" : "1px solid var(--border-subtle)" } }, /* @__PURE__ */ React.createElement("div", { style: { width: 50, height: 50, borderRadius: 12, background: "radial-gradient(120% 90% at 50% 20%, #1b2230, #0a0d13)", position: "relative", flexShrink: 0, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center" } }, /* @__PURE__ */ React.createElement(Icon, { name: "play", size: 16, color: "rgba(255,255,255,0.9)" })), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 15.5, fontWeight: 600, color: "var(--text-primary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, t.script), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 4, fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--text-muted)", letterSpacing: "0.04em" } }, t.dur, " \xB7 ", String(t.when || "").toUpperCase())), /* @__PURE__ */ React.createElement(Icon, { name: "chevronR", size: 18, color: "var(--ink-600)" }));
+function TakeRow({ t, onOpen, onSave, last }) {
+  return /* @__PURE__ */ React.createElement("div", { "data-testid": "take-row", style: { display: "flex", alignItems: "center", gap: 4, borderBottom: last ? "none" : "1px solid var(--border-subtle)" } }, /* @__PURE__ */ React.createElement("button", { onClick: onOpen, className: "pd-tap", "data-testid": "take-open", style: { flex: 1, minWidth: 0, textAlign: "left", background: "none", border: "none", cursor: "pointer", display: "flex", gap: 14, alignItems: "center", padding: "12px 0" } }, /* @__PURE__ */ React.createElement("div", { style: { width: 50, height: 50, borderRadius: 12, background: "radial-gradient(120% 90% at 50% 20%, #1b2230, #0a0d13)", position: "relative", flexShrink: 0, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center" } }, /* @__PURE__ */ React.createElement(Icon, { name: "play", size: 16, color: "rgba(255,255,255,0.9)" })), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 15.5, fontWeight: 600, color: "var(--text-primary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, t.script), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 4, fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--text-muted)", letterSpacing: "0.04em" } }, t.dur, " \xB7 ", t.size ? t.size + " \xB7 " : "", String(t.when || "").toUpperCase()))), /* @__PURE__ */ React.createElement("button", { onClick: onSave, className: "pd-tap", "data-testid": "take-save", "aria-label": "Save " + t.script + " to this device", style: { width: 46, height: 46, flexShrink: 0, borderRadius: 12, background: "var(--surface-elevated)", border: "1px solid var(--border-subtle)", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" } }, /* @__PURE__ */ React.createElement(Icon, { name: "download", size: 18, color: "var(--text-secondary)" })));
 }
 function LibraryScreen({ app }) {
   const pd = useData();
@@ -791,14 +838,23 @@ function LibraryScreen({ app }) {
     const w = pd.svc.words(s.body);
     return { id: s.id, title: s.title, dur: pd.svc.durFor(w, 142), updated: "edited " + pd.svc.rel(s.updated_at), body: s.body };
   });
-  const takes = (pd.takes || []).filter((t) => t.source !== "meeting").map((t) => ({ id: t.id, script: t.title || (t.source === "screen" ? "Screen take" : "Camera take"), dur: pd.svc.clock(t.durationMs), when: pd.svc.rel(t.createdAt) }));
+  const takes = (pd.takes || []).filter((t) => t.source !== "meeting").map((t) => ({ id: t.id, script: t.title || (t.source === "screen" ? "Screen take" : "Camera take"), dur: pd.svc.clock(t.durationMs), when: pd.svc.rel(t.createdAt), size: t.size ? t.size >= 1048576 ? Math.round(t.size / 1048576) + " MB" : Math.max(1, Math.round(t.size / 1024)) + " KB" : "" }));
+  const saveTake = async (id) => {
+    const full = await pd.svc.getTake(id);
+    if (!full || !full.blob) {
+      app.toast("That recording could not be found on this device");
+      return;
+    }
+    const how = await pdSaveFile(full.blob, pdFileName(full.title || "promptdrop-take", full.blob.type || full.type));
+    if (how === "downloaded") app.toast("Saved to your downloads");
+  };
   return /* @__PURE__ */ React.createElement(Screen, null, /* @__PURE__ */ React.createElement(ScrollArea, null, /* @__PURE__ */ React.createElement(
     LargeTitle,
     {
       title: "Library",
       trailing: /* @__PURE__ */ React.createElement("button", { className: "pd-tap", onClick: () => app.nav("script", { id: null }), style: { width: 44, height: 44, borderRadius: 999, border: "none", background: "var(--accent-primary)", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" } }, /* @__PURE__ */ React.createElement(Icon, { name: "plus", size: 22, color: "#fff" }))
     }
-  ), /* @__PURE__ */ React.createElement("div", { style: { padding: "4px 20px 0" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, background: "var(--surface-elevated)", border: "none", borderRadius: 12, padding: "0 12px", height: 42 } }, /* @__PURE__ */ React.createElement(Icon, { name: "search", size: 18, color: "var(--text-muted)" }), /* @__PURE__ */ React.createElement("input", { value: q, onChange: (e) => setQ(e.target.value), placeholder: "Search scripts", style: { flex: 1, background: "none", border: "none", outline: "none", color: "var(--text-primary)", fontSize: 15, fontFamily: "var(--font-sans)" } }))), /* @__PURE__ */ React.createElement("div", { style: { padding: "14px 20px 4px" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", background: "var(--surface-sunken)", borderRadius: 10, padding: 3, gap: 2 } }, ["Scripts", "Takes"].map((o) => /* @__PURE__ */ React.createElement("button", { key: o, onClick: () => setSeg(o), className: "pd-tap", style: { flex: 1, height: 34, borderRadius: 8, border: "none", cursor: "pointer", fontFamily: "var(--font-sans)", fontSize: 14, fontWeight: 600, background: seg === o ? "var(--surface-raised)" : "transparent", color: seg === o ? "var(--text-primary)" : "var(--text-muted)", boxShadow: seg === o ? "var(--shadow-subtle)" : "none" } }, o)))), seg === "Scripts" && /* @__PURE__ */ React.createElement("div", { style: { padding: "8px 20px 0" } }, scripts.map((s, i) => /* @__PURE__ */ React.createElement(ScriptRow, { key: s.id, s, last: i === scripts.length - 1, onOpen: () => app.nav("script", { id: s.id }) })), scripts.length === 0 && /* @__PURE__ */ React.createElement("div", { style: { textAlign: "center", padding: "48px 20px" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 15, color: "var(--text-secondary)" } }, "No scripts yet."), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 4, fontSize: 13, color: "var(--text-muted)" } }, "Tap + to write your first one. It is saved on this device."))), seg === "Takes" && /* @__PURE__ */ React.createElement("div", { style: { padding: "8px 20px 0" } }, takes.map((t, i) => /* @__PURE__ */ React.createElement(TakeRow, { key: t.id, t, last: i === takes.length - 1, onOpen: () => app.nav("takeReview", { id: t.id }) })), takes.length === 0 && /* @__PURE__ */ React.createElement("div", { style: { textAlign: "center", padding: "48px 20px" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 15, color: "var(--text-secondary)" } }, "No takes yet."), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 4, fontSize: 13, color: "var(--text-muted)" } }, "Record one from a script and it appears here, on this device.")))));
+  ), /* @__PURE__ */ React.createElement("div", { style: { padding: "4px 20px 0" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, background: "var(--surface-elevated)", border: "none", borderRadius: 12, padding: "0 12px", height: 42 } }, /* @__PURE__ */ React.createElement(Icon, { name: "search", size: 18, color: "var(--text-muted)" }), /* @__PURE__ */ React.createElement("input", { value: q, onChange: (e) => setQ(e.target.value), placeholder: "Search scripts", style: { flex: 1, background: "none", border: "none", outline: "none", color: "var(--text-primary)", fontSize: 15, fontFamily: "var(--font-sans)" } }))), /* @__PURE__ */ React.createElement("div", { style: { padding: "14px 20px 4px" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", background: "var(--surface-sunken)", borderRadius: 10, padding: 3, gap: 2 } }, ["Scripts", "Takes"].map((o) => /* @__PURE__ */ React.createElement("button", { key: o, onClick: () => setSeg(o), className: "pd-tap", style: { flex: 1, height: 34, borderRadius: 8, border: "none", cursor: "pointer", fontFamily: "var(--font-sans)", fontSize: 14, fontWeight: 600, background: seg === o ? "var(--surface-raised)" : "transparent", color: seg === o ? "var(--text-primary)" : "var(--text-muted)", boxShadow: seg === o ? "var(--shadow-subtle)" : "none" } }, o)))), seg === "Scripts" && /* @__PURE__ */ React.createElement("div", { style: { padding: "8px 20px 0" } }, scripts.map((s, i) => /* @__PURE__ */ React.createElement(ScriptRow, { key: s.id, s, last: i === scripts.length - 1, onOpen: () => app.nav("script", { id: s.id }) })), scripts.length === 0 && /* @__PURE__ */ React.createElement("div", { style: { textAlign: "center", padding: "48px 20px" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 15, color: "var(--text-secondary)" } }, "No scripts yet."), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 4, fontSize: 13, color: "var(--text-muted)" } }, "Tap + to write your first one. It is saved on this device."))), seg === "Takes" && /* @__PURE__ */ React.createElement("div", { style: { padding: "8px 20px 0" } }, takes.map((t, i) => /* @__PURE__ */ React.createElement(TakeRow, { key: t.id, t, last: i === takes.length - 1, onOpen: () => app.nav("takeReview", { id: t.id }), onSave: () => saveTake(t.id) })), takes.length === 0 && /* @__PURE__ */ React.createElement("div", { style: { textAlign: "center", padding: "48px 20px" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 15, color: "var(--text-secondary)" } }, "No takes yet."), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 4, fontSize: 13, color: "var(--text-muted)" } }, "Record one from a script and it appears here, on this device.")))));
 }
 const REWRITES = ["Make punchier", "Shorten", "More conversational", "Warm up the intro"];
 function ScriptScreen({ app }) {
@@ -1493,9 +1549,10 @@ async function ctRenderAudioWav(blob, opts = {}) {
   const { trimStart = 0, trimEnd = 0 } = opts;
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) throw new Error("Audio export not supported here.");
+  if (blob.size / 1048576 > ctAnalysisLimitMB()) throw new Error("This take is too long to export audio on this device. Save the original instead.");
   const buf = await blob.arrayBuffer();
   const ac = new AC();
-  const audio = await ac.decodeAudioData(buf.slice(0)).catch(() => null);
+  const audio = await ac.decodeAudioData(buf).catch(() => null);
   if (!audio) {
     try {
       ac.close();
@@ -1540,13 +1597,62 @@ async function ctRenderAudioWav(blob, opts = {}) {
   }
   return new Blob([out], { type: "audio/wav" });
 }
+const CT_SENTINEL = "pd.analysing";
+const CT_SKIP_PREFIX = "pd.noAnalysis.";
+function ctAnalysisLimitMB() {
+  try {
+    const o = Number(localStorage.getItem("pd.analysisLimitMB"));
+    if (o > 0) return o;
+  } catch (e) {
+  }
+  return pdIsPhone() ? 180 : 900;
+}
+function ctAnalysisPlan(take, force) {
+  const sizeMB = take && take.blob ? take.blob.size / 1048576 : 0;
+  if (force) return { run: true, sizeMB };
+  let reason = null;
+  try {
+    if (localStorage.getItem(CT_SENTINEL) === String(take.id)) {
+      reason = "crashed";
+      localStorage.setItem(CT_SKIP_PREFIX + take.id, "crashed");
+      localStorage.removeItem(CT_SENTINEL);
+    } else reason = localStorage.getItem(CT_SKIP_PREFIX + take.id);
+  } catch (e) {
+  }
+  if (!reason && sizeMB > ctAnalysisLimitMB()) reason = "large";
+  return reason ? { run: false, reason, sizeMB } : { run: true, sizeMB };
+}
+async function ctDetectSilencesGuarded(take) {
+  try {
+    localStorage.setItem(CT_SENTINEL, String(take.id));
+  } catch (e) {
+  }
+  try {
+    const res = await ctDetectSilences(take.blob);
+    try {
+      localStorage.removeItem(CT_SKIP_PREFIX + take.id);
+    } catch (e) {
+    }
+    return res;
+  } finally {
+    try {
+      localStorage.removeItem(CT_SENTINEL);
+    } catch (e) {
+    }
+  }
+}
 async function ctDetectSilences(blob) {
   try {
     const buf = await blob.arrayBuffer();
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
-    const ctx = new AC();
-    const audio = await new Promise((res, rej) => ctx.decodeAudioData(buf.slice(0), res, rej)).catch(() => null);
+    let ctx;
+    try {
+      ctx = new AC({ sampleRate: 16e3 });
+    } catch (e) {
+      ctx = new AC();
+    }
+    const audio = await new Promise((res, rej) => ctx.decodeAudioData(buf, res, rej)).catch(() => null);
     if (!audio) {
       try {
         ctx.close();
@@ -1741,6 +1847,8 @@ function CleanTakeScreen({ app }) {
   const wide = usePdWide();
   const savedRef = React.useRef(ctEditKey({ preset: "Balanced", speed: "Normal", trimStart: 0, trimEnd: 0, restored: {}, style: { b: 100, c: 100, s: 100 } }));
   const [saveState, setSaveState] = React.useState("idle");
+  const [analysisNote, setAnalysisNote] = React.useState(null);
+  const [finding, setFinding] = React.useState(false);
   const [, setSavedTick] = React.useState(0);
   const committedRef = React.useRef(ctSnapshot({}));
   const applyingRef = React.useRef(false);
@@ -1777,8 +1885,10 @@ function CleanTakeScreen({ app }) {
             setDuration(cl.duration || t.durationMs / 1e3);
             setAnalysing(false);
           } else {
-            const res = await ctDetectSilences(t.blob);
+            const plan = ctAnalysisPlan(t);
+            const res = plan.run ? await ctDetectSilencesGuarded(t) : null;
             if (!live) return;
+            if (!plan.run) setAnalysisNote(plan);
             if (res) {
               setSilences(res.silences);
               setDuration(res.duration || t.durationMs / 1e3);
@@ -1786,8 +1896,15 @@ function CleanTakeScreen({ app }) {
             setAnalysing(false);
           }
         } else {
+          const plan = ctAnalysisPlan(t);
+          if (!plan.run) {
+            setAnalysisNote(plan);
+            setDuration(t.durationMs / 1e3);
+            setAnalysing(false);
+            return;
+          }
           setStep("Finding pauses\u2026");
-          const res = await ctDetectSilences(t.blob);
+          const res = await ctDetectSilencesGuarded(t);
           if (!live) return;
           if (res) {
             setSilences(res.silences);
@@ -1904,6 +2021,17 @@ function CleanTakeScreen({ app }) {
   currentKeyRef.current = currentKey;
   const canUndo = histRef.current.past.length > 0 || saveState === "saving";
   const canRedo = histRef.current.future.length > 0;
+  async function findPausesAnyway() {
+    if (!take || finding) return;
+    setFinding(true);
+    const res = await ctDetectSilencesGuarded(take);
+    if (res) {
+      setSilences(res.silences);
+      if (res.duration) setDuration(res.duration);
+      setAnalysisNote(null);
+    } else app.toast("Could not read the audio in this take.");
+    setFinding(false);
+  }
   async function del() {
     if (take) {
       await pd.svc.delTake(take.id);
@@ -1923,13 +2051,10 @@ function CleanTakeScreen({ app }) {
       app.toast("Transcribed");
     } else app.toast(tr.msg || "Transcription is not switched on yet");
   }
-  function download() {
-    if (!url) return;
-    const ext = take && take.type && take.type.indexOf("mp4") >= 0 ? "mp4" : "webm";
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "promptdrop-original." + ext;
-    a.click();
+  async function download() {
+    if (!take || !take.blob) return;
+    const how = await pdSaveFile(take.blob, pdFileName(take.title || "promptdrop-original", take.blob.type || take.type));
+    if (how === "downloaded") app.toast("Original saved to your downloads");
   }
   function setStartFromPlayhead() {
     const t = Math.floor(vref.current && vref.current.currentTime || 0);
@@ -2004,7 +2129,7 @@ function CleanTakeScreen({ app }) {
   if (analysing) return /* @__PURE__ */ React.createElement(Screen, null, /* @__PURE__ */ React.createElement(NavHeader, { onBack: app.back, title: "Clean Take" }), /* @__PURE__ */ React.createElement("div", { style: { position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 16, padding: 30 } }, /* @__PURE__ */ React.createElement(PromptCharacter, { state: "processing", size: 92 }), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 19, fontWeight: 800, color: "var(--text-primary)" } }, "Preparing your clean edit\u2026"), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, color: "var(--text-muted)" } }, step)));
   const previewBlock = /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: wide ? { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" } : { flexShrink: 0, padding: "0 14px" } }, /* @__PURE__ */ React.createElement("div", { "data-testid": "ct-preview", style: wide ? { borderRadius: 18, overflow: "hidden", position: "relative", flex: 1, minHeight: 220, background: "#000" } : { borderRadius: 18, overflow: "hidden", position: "relative", height: "clamp(120px, calc(50dvh - 160px), 320px)", background: "#000" } }, hasVideo ? /* @__PURE__ */ React.createElement(CleanPreview, { vref, url, removed: view === "clean" ? removed : [], rate: view === "clean" ? rate : 1, filterCss: view === "clean" ? filterCss : "none", active: view === "clean", trimStart: view === "clean" ? trimStart : 0, trimEnd: view === "clean" ? trimEnd : 0, duration: dur }) : /* @__PURE__ */ React.createElement("div", { style: { position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 26, textAlign: "center", gap: 8 } }, /* @__PURE__ */ React.createElement(PromptCharacter, { state: loaded ? "idle" : "processing", size: 56 }), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 15, fontWeight: 600, color: "var(--text-primary)" } }, loaded ? "No video was captured" : "Loading\u2026"), loaded && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: "var(--text-muted)", maxWidth: 260 } }, "This browser may not support in-app recording. Allow camera and microphone, or record from the desktop app."))), hasVideo && /* @__PURE__ */ React.createElement("div", { style: { display: "flex", background: "var(--surface-sunken)", borderRadius: 10, padding: 3, gap: 2, marginTop: 10 } }, [["original", "Original"], ["clean", "Clean Edit"]].map(([v, l]) => /* @__PURE__ */ React.createElement("button", { key: v, className: "pd-tap", onClick: () => setView(v), style: { flex: 1, height: 34, borderRadius: 8, border: "none", cursor: "pointer", fontFamily: "var(--font-sans)", fontSize: 13, fontWeight: 600, background: view === v ? "var(--surface-raised)" : "transparent", color: view === v ? "var(--text-primary)" : "var(--text-muted)" } }, l))), hasVideo && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 8, fontSize: 12.5, color: "var(--text-secondary)", textAlign: "center", lineHeight: 1.45 } }, preset !== "Off" && !silences ? /* @__PURE__ */ React.createElement(React.Fragment, null, preset, " pause cleanup selected. Automatic pause detection is not available for this recording.") : preset !== "Off" && pauseDecisions.length ? /* @__PURE__ */ React.createElement(React.Fragment, null, pauseDecisions.length, " pause", pauseDecisions.length === 1 ? "" : "s", " suggested \xB7 ", ctClock(dur), " \u2192 ", ctClock(cleanDur)) : trimStart || trimEnd || rate !== 1 ? /* @__PURE__ */ React.createElement(React.Fragment, null, "Edits applied \xB7 ", ctClock(dur), " \u2192 ", ctClock(cleanDur)) : /* @__PURE__ */ React.createElement(React.Fragment, null, "Clean Take is ready for edits \xB7 ", ctClock(dur)), !wide && saveState !== "idle" && /* @__PURE__ */ React.createElement("span", { "data-testid": "ct-save-status", "data-dirty": dirty || saveState === "saving" ? "1" : "0", "data-state": saveState, role: "status", style: { color: saveState === "error" ? "var(--error)" : "var(--text-muted)" } }, " \xB7 ", statusText))));
   const tabsBar = /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: { flexShrink: 0, padding: wide ? "14px 16px 4px" : "12px 14px 4px" } }, /* @__PURE__ */ React.createElement("div", { className: "pd-hscroll", "data-testid": "ct-tabs", style: { display: "flex", gap: 2, background: "var(--surface-sunken)", border: "1px solid var(--border-default)", borderRadius: 12, padding: 3, overflowX: "auto" } }, TABS.map((o) => /* @__PURE__ */ React.createElement("button", { key: o, className: "pd-tap", "data-testid": "ct-tab-" + o, "aria-pressed": tab === o, onClick: () => setTab(o), style: { flex: wide ? "1 1 0" : "1 0 auto", minWidth: wide ? 0 : 72, height: 38, borderRadius: 9, border: "none", cursor: "pointer", fontSize: 13.5, fontWeight: 600, fontFamily: "var(--font-sans)", background: tab === o ? "var(--surface-raised)" : "transparent", color: tab === o ? "var(--text-primary)" : "var(--text-muted)", boxShadow: tab === o ? "var(--shadow-surface)" : "none" } }, o)))));
-  const panel = /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(ScrollArea, { testid: "ct-panel", padBottom: 20, style: { paddingTop: 10, paddingLeft: 16, paddingRight: 16 } }, tab === "Review" && /* @__PURE__ */ React.createElement("div", { style: { paddingTop: 8 } }, /* @__PURE__ */ React.createElement("div", { style: { background: "var(--surface-elevated)", borderRadius: 16, overflow: "hidden" } }, [["clock", "Original length", ctClock(dur)], ["clock", "Clean Take length", ctClock(cleanDur)], ["video", "Source", take && take.source === "meeting" ? "Meeting" : "Camera + mic"], ["download", "Size", take ? take.size > 1e6 ? (take.size / 1e6).toFixed(1) + " MB" : Math.round((take.size || 0) / 1e3) + " KB" : "0 KB"]].map((row, n, arr) => /* @__PURE__ */ React.createElement("div", { key: row[1], style: { display: "flex", alignItems: "center", gap: 13, padding: "14px 16px", borderBottom: n === arr.length - 1 ? "none" : "1px solid var(--border-subtle)" } }, /* @__PURE__ */ React.createElement(Icon, { name: row[0], size: 18, color: "var(--text-muted)" }), /* @__PURE__ */ React.createElement("span", { style: { flex: 1, fontSize: 14.5, color: "var(--text-secondary)" } }, row[1]), /* @__PURE__ */ React.createElement("span", { style: { fontSize: 14.5, fontWeight: 600, color: "var(--text-primary)" } }, row[2])))), /* @__PURE__ */ React.createElement("button", { className: "pd-tap", onClick: () => setEditMap(true), style: { marginTop: 14, width: "100%", height: 48, borderRadius: 14, border: "1px solid var(--border-default)", background: "var(--surface-elevated)", color: "var(--text-primary)", fontSize: 14.5, fontWeight: 600, cursor: "pointer" } }, "Open Edit Map"), /* @__PURE__ */ React.createElement("p", { style: { marginTop: 14, fontSize: 12.5, color: "var(--text-muted)", lineHeight: 1.5 } }, "Your original recording is always kept untouched. Clean Take only changes what you see and export.")), tab === "Clean" && /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 12 } }, /* @__PURE__ */ React.createElement(CtCard, { title: "Clean pauses", hint: silences ? "Trims dead air and long gaps, detected on this device." : "Automatic pause detection is not available for this recording." }, /* @__PURE__ */ React.createElement(DSc.SegmentedControl, { options: ["Off", "Light", "Balanced", "Tight"], value: preset, onChange: setPreset })), /* @__PURE__ */ React.createElement(CtCard, { title: "Speed", hint: `Playing at ${rate.toFixed(2)}x` }, /* @__PURE__ */ React.createElement(DSc.SegmentedControl, { options: ["Normal", "Slightly faster", "Social pace"], value: speed, onChange: setSpeed })), /* @__PURE__ */ React.createElement(CtCard, { title: "Trim", hint: trimStart || trimEnd ? `${ctClock(trimStart)} off the start \xB7 ${ctClock(trimEnd)} off the end` : "Cut the start or the end" }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 8, marginBottom: 12 } }, /* @__PURE__ */ React.createElement("button", { className: "pd-tap", onClick: setStartFromPlayhead, style: ctMiniBtn }, "Set start to playhead"), /* @__PURE__ */ React.createElement("button", { className: "pd-tap", onClick: setEndFromPlayhead, style: ctMiniBtn }, "Set end to playhead")), /* @__PURE__ */ React.createElement(DSc.Slider, { label: "Start", min: 0, max: Math.max(1, Math.floor(dur / 2)), value: trimStart, onChange: (e) => setTrimStart(+e.target.value), suffix: "s" }), /* @__PURE__ */ React.createElement("div", { style: { height: 10 } }), /* @__PURE__ */ React.createElement(DSc.Slider, { label: "End", min: 0, max: Math.max(1, Math.floor(dur / 2)), value: trimEnd, onChange: (e) => setTrimEnd(+e.target.value), suffix: "s" })), /* @__PURE__ */ React.createElement(CtCard, { title: "Remove filler words", hint: "Needs transcription." }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12.5, color: "var(--text-muted)", background: "var(--surface-sunken)", padding: "9px 12px", borderRadius: 10 } }, "Available after this take is transcribed. Use the Captions tab.")), /* @__PURE__ */ React.createElement("button", { className: "pd-tap", onClick: () => setEditMap(true), style: { width: "100%", height: 48, borderRadius: 14, border: "1px solid var(--border-default)", background: "var(--surface-elevated)", color: "var(--text-primary)", fontSize: 14.5, fontWeight: 600, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 8 } }, /* @__PURE__ */ React.createElement(Icon, { name: "redo", size: 16, color: "var(--text-secondary)" }), "Review removed sections")), tab === "Captions" && /* @__PURE__ */ React.createElement("div", { style: { paddingTop: 10 } }, take && take.transcript ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("p", { style: { fontSize: 14.5, color: "var(--text-secondary)", lineHeight: 1.6 } }, take.transcript.slice(0, 400), take.transcript.length > 400 ? "\u2026" : ""), segs.length > 0 ? /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 10, marginTop: 14 } }, /* @__PURE__ */ React.createElement(DSc.Button, { variant: "secondary", size: "md", onClick: () => ctDownloadText(ctSRT(segs), "captions.srt") }, "Export SRT"), /* @__PURE__ */ React.createElement(DSc.Button, { variant: "secondary", size: "md", onClick: () => ctDownloadText(ctVTT(segs), "captions.vtt") }, "Export VTT")) : /* @__PURE__ */ React.createElement("p", { style: { marginTop: 12, fontSize: 13, color: "var(--text-muted)" } }, "This transcript has no timing, so timed captions are not available. Re-transcribe to get SRT/VTT."), /* @__PURE__ */ React.createElement("p", { style: { marginTop: 12, fontSize: 12.5, color: "var(--text-muted)" } }, "To burn captions into the video, use Captioned video in Export.")) : /* @__PURE__ */ React.createElement("div", { style: { background: "var(--surface-elevated)", borderRadius: 14, padding: 16 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 15, fontWeight: 600, color: "var(--text-primary)" } }, "Captions need transcription"), /* @__PURE__ */ React.createElement("button", { className: "pd-tap", onClick: transcribeTake, disabled: transcribing, style: { marginTop: 10, height: 44, padding: "0 18px", borderRadius: 12, border: "none", background: "var(--accent-primary)", color: "#fff", fontSize: 14, fontWeight: 700, cursor: "pointer" } }, transcribing ? "Transcribing\u2026" : "Transcribe this take"), /* @__PURE__ */ React.createElement("p", { style: { marginTop: 10, fontSize: 13.5, color: "var(--text-muted)", lineHeight: 1.5 } }, "Pause cleanup works now. Transcribe this take to generate captions. Transcription needs AI to be switched on for this site."))), tab === "Style" && /* @__PURE__ */ React.createElement("div", { style: { paddingTop: 10, display: "flex", flexDirection: "column", gap: 18 } }, /* @__PURE__ */ React.createElement("p", { style: { fontSize: 13, color: "var(--text-muted)", margin: 0 } }, "Adjustments show in the preview straight away and are applied to the exported video."), /* @__PURE__ */ React.createElement(Field, { label: "Brightness" }, /* @__PURE__ */ React.createElement(DSc.Slider, { min: 70, max: 130, value: style.b, onChange: (e) => setStyle((s) => ({ ...s, b: +e.target.value })), suffix: "%" })), /* @__PURE__ */ React.createElement(Field, { label: "Contrast" }, /* @__PURE__ */ React.createElement(DSc.Slider, { min: 70, max: 130, value: style.c, onChange: (e) => setStyle((s) => ({ ...s, c: +e.target.value })), suffix: "%" })), /* @__PURE__ */ React.createElement(Field, { label: "Saturation" }, /* @__PURE__ */ React.createElement(DSc.Slider, { min: 50, max: 150, value: style.s, onChange: (e) => setStyle((s) => ({ ...s, s: +e.target.value })), suffix: "%" })), /* @__PURE__ */ React.createElement("button", { className: "pd-tap", onClick: () => setStyle({ b: 100, c: 100, s: 100 }), style: { alignSelf: "flex-start", background: "none", border: "none", color: "var(--accent-primary)", fontSize: 13, fontWeight: 600, cursor: "pointer" } }, "Reset to natural")), tab === "Export" && /* @__PURE__ */ React.createElement("div", { style: { paddingTop: 10, display: "flex", flexDirection: "column", gap: 10 } }, exporting && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12.5, color: "var(--text-secondary)", background: "var(--surface-sunken)", borderRadius: 10, padding: "10px 12px" } }, "Rendering ", exporting, " export", prog > 0 ? " \xB7 " + Math.round(prog * 100) + "%" : "\u2026", ". This plays the take through once, so it takes about as long as the video."), exportErr && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12.5, color: "var(--recording)", background: "var(--surface-sunken)", borderRadius: 10, padding: "10px 12px" } }, exportErr), /* @__PURE__ */ React.createElement(ExportRow, { label: "Original video", sub: ctClock(dur), ready: true, onClick: download }), /* @__PURE__ */ React.createElement(ExportRow, { label: "Clean Take video", sub: ctClock(cleanDur) + " \xB7 renders on your phone", ready: !!(take == null ? void 0 : take.blob) && !exporting, onClick: () => exportClean(false) }), /* @__PURE__ */ React.createElement(ExportRow, { label: "Captioned video", sub: segs.length ? "Burns in captions" : "Needs transcription", ready: segs.length > 0 && !exporting, onClick: () => exportClean(true) }), /* @__PURE__ */ React.createElement(ExportRow, { label: "Audio only (WAV)", sub: "Extracts the audio", ready: !!(take == null ? void 0 : take.blob) && !exporting, onClick: exportAudio }), /* @__PURE__ */ React.createElement(ExportRow, { label: "Transcript", sub: take && take.transcript ? "Ready" : "Needs transcription", ready: !!(take && take.transcript), onClick: () => {
+  const panel = /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(ScrollArea, { testid: "ct-panel", padBottom: 20, style: { paddingTop: 10, paddingLeft: 16, paddingRight: 16 } }, tab === "Review" && /* @__PURE__ */ React.createElement("div", { style: { paddingTop: 8 } }, /* @__PURE__ */ React.createElement("div", { style: { background: "var(--surface-elevated)", borderRadius: 16, overflow: "hidden" } }, [["clock", "Original length", ctClock(dur)], ["clock", "Clean Take length", ctClock(cleanDur)], ["video", "Source", take && take.source === "meeting" ? "Meeting" : "Camera + mic"], ["download", "Size", take ? take.size > 1e6 ? (take.size / 1e6).toFixed(1) + " MB" : Math.round((take.size || 0) / 1e3) + " KB" : "0 KB"]].map((row, n, arr) => /* @__PURE__ */ React.createElement("div", { key: row[1], style: { display: "flex", alignItems: "center", gap: 13, padding: "14px 16px", borderBottom: n === arr.length - 1 ? "none" : "1px solid var(--border-subtle)" } }, /* @__PURE__ */ React.createElement(Icon, { name: row[0], size: 18, color: "var(--text-muted)" }), /* @__PURE__ */ React.createElement("span", { style: { flex: 1, fontSize: 14.5, color: "var(--text-secondary)" } }, row[1]), /* @__PURE__ */ React.createElement("span", { style: { fontSize: 14.5, fontWeight: 600, color: "var(--text-primary)" } }, row[2])))), /* @__PURE__ */ React.createElement("button", { className: "pd-tap", onClick: () => setEditMap(true), style: { marginTop: 14, width: "100%", height: 48, borderRadius: 14, border: "1px solid var(--border-default)", background: "var(--surface-elevated)", color: "var(--text-primary)", fontSize: 14.5, fontWeight: 600, cursor: "pointer" } }, "Open Edit Map"), /* @__PURE__ */ React.createElement("p", { style: { marginTop: 14, fontSize: 12.5, color: "var(--text-muted)", lineHeight: 1.5 } }, "Your original recording is always kept untouched. Clean Take only changes what you see and export.")), tab === "Clean" && /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 12 } }, analysisNote && /* @__PURE__ */ React.createElement("div", { "data-testid": "ct-analysis-note", "data-reason": analysisNote.reason }, /* @__PURE__ */ React.createElement(CtCard, { title: "Pause cleanup is off for this take", hint: analysisNote.reason === "crashed" ? "Finding pauses did not finish last time on this device, so it was skipped to keep the editor open. Trim, speed, look and saving the original all still work." : `This take is long (${ctClock(dur)}, ${Math.round(analysisNote.sizeMB)} MB). Finding pauses loads the whole recording into memory, which can crash the browser on this device. Trim, speed, look and saving the original all still work.` }, /* @__PURE__ */ React.createElement("button", { className: "pd-tap", "data-testid": "ct-analysis-run", onClick: findPausesAnyway, disabled: finding, style: { height: 44, padding: "0 16px", borderRadius: 12, border: "1px solid var(--border-default)", background: "var(--surface-sunken)", color: "var(--text-primary)", fontSize: 14, fontWeight: 600, cursor: "pointer", fontFamily: "var(--font-sans)", opacity: finding ? 0.6 : 1 } }, finding ? "Finding pauses\u2026" : "Find pauses anyway"))), /* @__PURE__ */ React.createElement(CtCard, { title: "Clean pauses", hint: silences ? "Trims dead air and long gaps, detected on this device." : "Automatic pause detection is not available for this recording." }, /* @__PURE__ */ React.createElement(DSc.SegmentedControl, { options: ["Off", "Light", "Balanced", "Tight"], value: preset, onChange: setPreset })), /* @__PURE__ */ React.createElement(CtCard, { title: "Speed", hint: `Playing at ${rate.toFixed(2)}x` }, /* @__PURE__ */ React.createElement(DSc.SegmentedControl, { options: ["Normal", "Slightly faster", "Social pace"], value: speed, onChange: setSpeed })), /* @__PURE__ */ React.createElement(CtCard, { title: "Trim", hint: trimStart || trimEnd ? `${ctClock(trimStart)} off the start \xB7 ${ctClock(trimEnd)} off the end` : "Cut the start or the end" }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 8, marginBottom: 12 } }, /* @__PURE__ */ React.createElement("button", { className: "pd-tap", onClick: setStartFromPlayhead, style: ctMiniBtn }, "Set start to playhead"), /* @__PURE__ */ React.createElement("button", { className: "pd-tap", onClick: setEndFromPlayhead, style: ctMiniBtn }, "Set end to playhead")), /* @__PURE__ */ React.createElement(DSc.Slider, { label: "Start", min: 0, max: Math.max(1, Math.floor(dur / 2)), value: trimStart, onChange: (e) => setTrimStart(+e.target.value), suffix: "s" }), /* @__PURE__ */ React.createElement("div", { style: { height: 10 } }), /* @__PURE__ */ React.createElement(DSc.Slider, { label: "End", min: 0, max: Math.max(1, Math.floor(dur / 2)), value: trimEnd, onChange: (e) => setTrimEnd(+e.target.value), suffix: "s" })), /* @__PURE__ */ React.createElement(CtCard, { title: "Remove filler words", hint: "Needs transcription." }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12.5, color: "var(--text-muted)", background: "var(--surface-sunken)", padding: "9px 12px", borderRadius: 10 } }, "Available after this take is transcribed. Use the Captions tab.")), /* @__PURE__ */ React.createElement("button", { className: "pd-tap", onClick: () => setEditMap(true), style: { width: "100%", height: 48, borderRadius: 14, border: "1px solid var(--border-default)", background: "var(--surface-elevated)", color: "var(--text-primary)", fontSize: 14.5, fontWeight: 600, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 8 } }, /* @__PURE__ */ React.createElement(Icon, { name: "redo", size: 16, color: "var(--text-secondary)" }), "Review removed sections")), tab === "Captions" && /* @__PURE__ */ React.createElement("div", { style: { paddingTop: 10 } }, take && take.transcript ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("p", { style: { fontSize: 14.5, color: "var(--text-secondary)", lineHeight: 1.6 } }, take.transcript.slice(0, 400), take.transcript.length > 400 ? "\u2026" : ""), segs.length > 0 ? /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 10, marginTop: 14 } }, /* @__PURE__ */ React.createElement(DSc.Button, { variant: "secondary", size: "md", onClick: () => ctDownloadText(ctSRT(segs), "captions.srt") }, "Export SRT"), /* @__PURE__ */ React.createElement(DSc.Button, { variant: "secondary", size: "md", onClick: () => ctDownloadText(ctVTT(segs), "captions.vtt") }, "Export VTT")) : /* @__PURE__ */ React.createElement("p", { style: { marginTop: 12, fontSize: 13, color: "var(--text-muted)" } }, "This transcript has no timing, so timed captions are not available. Re-transcribe to get SRT/VTT."), /* @__PURE__ */ React.createElement("p", { style: { marginTop: 12, fontSize: 12.5, color: "var(--text-muted)" } }, "To burn captions into the video, use Captioned video in Export.")) : /* @__PURE__ */ React.createElement("div", { style: { background: "var(--surface-elevated)", borderRadius: 14, padding: 16 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 15, fontWeight: 600, color: "var(--text-primary)" } }, "Captions need transcription"), /* @__PURE__ */ React.createElement("button", { className: "pd-tap", onClick: transcribeTake, disabled: transcribing, style: { marginTop: 10, height: 44, padding: "0 18px", borderRadius: 12, border: "none", background: "var(--accent-primary)", color: "#fff", fontSize: 14, fontWeight: 700, cursor: "pointer" } }, transcribing ? "Transcribing\u2026" : "Transcribe this take"), /* @__PURE__ */ React.createElement("p", { style: { marginTop: 10, fontSize: 13.5, color: "var(--text-muted)", lineHeight: 1.5 } }, "Pause cleanup works now. Transcribe this take to generate captions. Transcription needs AI to be switched on for this site."))), tab === "Style" && /* @__PURE__ */ React.createElement("div", { style: { paddingTop: 10, display: "flex", flexDirection: "column", gap: 18 } }, /* @__PURE__ */ React.createElement("p", { style: { fontSize: 13, color: "var(--text-muted)", margin: 0 } }, "Adjustments show in the preview straight away and are applied to the exported video."), /* @__PURE__ */ React.createElement(Field, { label: "Brightness" }, /* @__PURE__ */ React.createElement(DSc.Slider, { min: 70, max: 130, value: style.b, onChange: (e) => setStyle((s) => ({ ...s, b: +e.target.value })), suffix: "%" })), /* @__PURE__ */ React.createElement(Field, { label: "Contrast" }, /* @__PURE__ */ React.createElement(DSc.Slider, { min: 70, max: 130, value: style.c, onChange: (e) => setStyle((s) => ({ ...s, c: +e.target.value })), suffix: "%" })), /* @__PURE__ */ React.createElement(Field, { label: "Saturation" }, /* @__PURE__ */ React.createElement(DSc.Slider, { min: 50, max: 150, value: style.s, onChange: (e) => setStyle((s) => ({ ...s, s: +e.target.value })), suffix: "%" })), /* @__PURE__ */ React.createElement("button", { className: "pd-tap", onClick: () => setStyle({ b: 100, c: 100, s: 100 }), style: { alignSelf: "flex-start", background: "none", border: "none", color: "var(--accent-primary)", fontSize: 13, fontWeight: 600, cursor: "pointer" } }, "Reset to natural")), tab === "Export" && /* @__PURE__ */ React.createElement("div", { style: { paddingTop: 10, display: "flex", flexDirection: "column", gap: 10 } }, exporting && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12.5, color: "var(--text-secondary)", background: "var(--surface-sunken)", borderRadius: 10, padding: "10px 12px" } }, "Rendering ", exporting, " export", prog > 0 ? " \xB7 " + Math.round(prog * 100) + "%" : "\u2026", ". This plays the take through once, so it takes about as long as the video."), exportErr && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12.5, color: "var(--recording)", background: "var(--surface-sunken)", borderRadius: 10, padding: "10px 12px" } }, exportErr), /* @__PURE__ */ React.createElement(ExportRow, { label: "Original video", sub: ctClock(dur), ready: true, onClick: download }), pdIsPhone() && dur > 240 && /* @__PURE__ */ React.createElement("div", { "data-testid": "ct-long-export-note", style: { fontSize: 12.5, lineHeight: 1.5, color: "var(--text-muted)", padding: "2px 4px" } }, "Long take: an edited export plays the whole video through in real time (about ", ctClock(cleanDur), ") and can run out of memory on a phone. Saving the original is instant. For a long edit, a computer is safer."), /* @__PURE__ */ React.createElement(ExportRow, { label: "Clean Take video", sub: ctClock(cleanDur) + " \xB7 renders on your phone", ready: !!(take == null ? void 0 : take.blob) && !exporting, onClick: () => exportClean(false) }), /* @__PURE__ */ React.createElement(ExportRow, { label: "Captioned video", sub: segs.length ? "Burns in captions" : "Needs transcription", ready: segs.length > 0 && !exporting, onClick: () => exportClean(true) }), /* @__PURE__ */ React.createElement(ExportRow, { label: "Audio only (WAV)", sub: "Extracts the audio", ready: !!(take == null ? void 0 : take.blob) && !exporting, onClick: exportAudio }), /* @__PURE__ */ React.createElement(ExportRow, { label: "Transcript", sub: take && take.transcript ? "Ready" : "Needs transcription", ready: !!(take && take.transcript), onClick: () => {
     if (take && take.transcript) ctDownloadText(take.transcript, "transcript.txt");
   } }), /* @__PURE__ */ React.createElement(ExportRow, { label: "Captions (SRT)", sub: segs.length ? "Ready" : "Needs word timing", ready: segs.length > 0, onClick: () => ctDownloadText(ctSRT(segs), "captions.srt") }), /* @__PURE__ */ React.createElement(ExportRow, { label: "Captions (VTT)", sub: segs.length ? "Ready" : "Needs word timing", ready: segs.length > 0, onClick: () => ctDownloadText(ctVTT(segs), "captions.vtt") }))));
   const actions = /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { "data-testid": "ct-actions", style: { flexShrink: 0, padding: "10px 16px calc(10px + env(safe-area-inset-bottom, 12px))", background: "var(--bg-primary)", borderTop: "1px solid var(--border-subtle)", display: "flex", gap: 10, alignItems: "center" } }, /* @__PURE__ */ React.createElement("button", { className: "pd-tap", onClick: () => setMoreOpen(true), "aria-label": "More actions", style: { width: 52, height: 52, borderRadius: 14, border: "1px solid var(--border-default)", background: "var(--surface-elevated)", color: "var(--text-primary)", fontSize: 24, lineHeight: 1, cursor: "pointer", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", paddingBottom: 8 } }, "..."), /* @__PURE__ */ React.createElement("button", { className: "pd-tap", "data-testid": "ct-undo", onClick: undo, disabled: !canUndo, "aria-label": "Undo", style: { width: 52, height: 52, borderRadius: 14, border: "1px solid var(--border-default)", background: "var(--surface-elevated)", cursor: "pointer", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", opacity: canUndo ? 1 : 0.35 } }, /* @__PURE__ */ React.createElement(Icon, { name: "undo", size: 20, color: "var(--text-primary)" })), /* @__PURE__ */ React.createElement("button", { className: "pd-tap", "data-testid": "ct-redo", onClick: redo, disabled: !canRedo, "aria-label": "Redo", style: { width: 52, height: 52, borderRadius: 14, border: "1px solid var(--border-default)", background: "var(--surface-elevated)", cursor: "pointer", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", opacity: canRedo ? 1 : 0.35 } }, /* @__PURE__ */ React.createElement(Icon, { name: "redo", size: 20, color: "var(--text-primary)" })), /* @__PURE__ */ React.createElement(DSc.Button, { variant: "primary", size: "lg", fullWidth: true, onClick: () => setTab("Export"), iconLeft: /* @__PURE__ */ React.createElement(Icon, { name: "download", size: 18, color: "#fff" }) }, "Export")));

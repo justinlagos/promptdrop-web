@@ -13,18 +13,23 @@ function ScriptRow({ s, onOpen, last }) {
   );
 }
 
-function TakeRow({ t, onOpen, last }) {
+function TakeRow({ t, onOpen, onSave, last }) {
   return (
-    <button onClick={onOpen} className="pd-tap" style={{ width: '100%', textAlign: 'left', background: 'none', border: 'none', cursor: 'pointer', display: 'flex', gap: 14, alignItems: 'center', padding: '12px 0', borderBottom: last ? 'none' : '1px solid var(--border-subtle)' }}>
-      <div style={{ width: 50, height: 50, borderRadius: 12, background: 'radial-gradient(120% 90% at 50% 20%, #1b2230, #0a0d13)', position: 'relative', flexShrink: 0, overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <Icon name="play" size={16} color="rgba(255,255,255,0.9)" />
-      </div>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: 15.5, fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.script}</div>
-        <div style={{ marginTop: 4, fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--text-muted)', letterSpacing: '0.04em' }}>{t.dur} · {String(t.when || '').toUpperCase()}</div>
-      </div>
-      <Icon name="chevronR" size={18} color="var(--ink-600)" />
-    </button>
+    <div data-testid="take-row" style={{ display: 'flex', alignItems: 'center', gap: 4, borderBottom: last ? 'none' : '1px solid var(--border-subtle)' }}>
+      <button onClick={onOpen} className="pd-tap" data-testid="take-open" style={{ flex: 1, minWidth: 0, textAlign: 'left', background: 'none', border: 'none', cursor: 'pointer', display: 'flex', gap: 14, alignItems: 'center', padding: '12px 0' }}>
+        <div style={{ width: 50, height: 50, borderRadius: 12, background: 'radial-gradient(120% 90% at 50% 20%, #1b2230, #0a0d13)', position: 'relative', flexShrink: 0, overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <Icon name="play" size={16} color="rgba(255,255,255,0.9)" />
+        </div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 15.5, fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.script}</div>
+          <div style={{ marginTop: 4, fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--text-muted)', letterSpacing: '0.04em' }}>{t.dur} · {t.size ? t.size + ' · ' : ''}{String(t.when || '').toUpperCase()}</div>
+        </div>
+      </button>
+      {/* Save the recording straight from the list, without opening the editor. */}
+      <button onClick={onSave} className="pd-tap" data-testid="take-save" aria-label={'Save ' + t.script + ' to this device'} style={{ width: 46, height: 46, flexShrink: 0, borderRadius: 12, background: 'var(--surface-elevated)', border: '1px solid var(--border-subtle)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <Icon name="download" size={18} color="var(--text-secondary)" />
+      </button>
+    </div>
   );
 }
 
@@ -36,7 +41,14 @@ function LibraryScreen({ app }) {
   const scripts = pd.scripts
     .filter(s => (s.title || '').toLowerCase().includes(q.toLowerCase()))
     .map(s => { const w = pd.svc.words(s.body); return { id: s.id, title: s.title, dur: pd.svc.durFor(w, 142), updated: 'edited ' + pd.svc.rel(s.updated_at), body: s.body }; });
-  const takes = (pd.takes || []).filter(t => t.source !== 'meeting').map(t => ({ id: t.id, script: t.title || (t.source === 'screen' ? 'Screen take' : 'Camera take'), dur: pd.svc.clock(t.durationMs), when: pd.svc.rel(t.createdAt) }));
+  const takes = (pd.takes || []).filter(t => t.source !== 'meeting').map(t => ({ id: t.id, script: t.title || (t.source === 'screen' ? 'Screen take' : 'Camera take'), dur: pd.svc.clock(t.durationMs), when: pd.svc.rel(t.createdAt), size: t.size ? (t.size >= 1048576 ? Math.round(t.size / 1048576) + ' MB' : Math.max(1, Math.round(t.size / 1024)) + ' KB') : '' }));
+  const saveTake = async (id) => {
+    // The list holds details only. Fetch this one recording as a file handle; it is not read into memory.
+    const full = await pd.svc.getTake(id);
+    if (!full || !full.blob) { app.toast('That recording could not be found on this device'); return; }
+    const how = await pdSaveFile(full.blob, pdFileName(full.title || 'promptdrop-take', full.blob.type || full.type));
+    if (how === 'downloaded') app.toast('Saved to your downloads');
+  };
 
   return (
     <Screen>
@@ -78,7 +90,7 @@ function LibraryScreen({ app }) {
 
         {seg === 'Takes' && (
           <div style={{ padding: '8px 20px 0' }}>
-            {takes.map((t, i) => <TakeRow key={t.id} t={t} last={i === takes.length - 1} onOpen={() => app.nav('takeReview', { id: t.id })} />)}
+            {takes.map((t, i) => <TakeRow key={t.id} t={t} last={i === takes.length - 1} onOpen={() => app.nav('takeReview', { id: t.id })} onSave={() => saveTake(t.id)} />)}
             {takes.length === 0 && (
               <div style={{ textAlign: 'center', padding: '48px 20px' }}>
                 <div style={{ fontSize: 15, color: 'var(--text-secondary)' }}>No takes yet.</div>
